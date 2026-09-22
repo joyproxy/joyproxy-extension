@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "JoyProxy",
-  "version": "1.4.7",
+  "version": "1.5.0",
   "description": "Test any proxy in this browser, then apply it. Use your own host:port, an extract API, or JoyProxy lines after you sign in.",
   "homepage_url": "https://www.joyproxy.com",
   "minimum_chrome_version": "114",

@@ -1,5 +1,5 @@
-import { fetchGeo, countryCode, formatIpLine, verifyAuthTunnel } from "./geo.js";
-import { ensureOffscreenDocument, fetchThroughOffscreen } from "./offscreen-fetch.js";
+import { fetchGeo, countryCode, formatIpLine } from "./geo.js";
+import { fetchThroughOffscreen } from "./offscreen-fetch.js";
 import { extractHostPorts, parseProxyInput, shortProxy } from "./parse.js";
 import {
   loadState,
@@ -23,15 +23,15 @@ import {
 import {
   applyBrowserProxy,
   clearProxyConfig,
+  freshSessionOnApply,
   getProxySettings,
   hasHttpAuth,
   installAuthHandler,
+  resetProxyTransport,
   restoreProxy,
   setPendingAuth,
   testViaPac,
 } from "./proxy-settings.js";
-import { buildLocalProxyCommand, localRelayRequiredError, shouldUseLocalRelay } from "./local-relay.js";
-import { ensureLocalRelay } from "./native-relay.js";
 import { setActionAppearance } from "./icons.js";
 import { t } from "./i18n.js";
 import {
@@ -201,6 +201,7 @@ export async function refreshJoyproxyCatalog(opts = {}) {
   await patchState((s) => {
     s.joyproxy.catalogLoading = true;
     s.joyproxy.catalog = { ...(s.joyproxy.catalog || emptyCatalog()), error: "" };
+    logLine(s, "log.jpLoading");
     return s;
   });
   try {
@@ -212,6 +213,9 @@ export async function refreshJoyproxyCatalog(opts = {}) {
       s.joyproxy.proxyUsername = proxyCredentials?.username || "";
       s.joyproxy.proxyPassword = proxyCredentials?.password || "";
       s.joyproxy = pickCatalogDefaults(s.joyproxy, catalog);
+      const nets = s.joyproxy.catalog?.networks?.length || 0;
+      const lines = s.joyproxy.catalog?.lines?.length || 0;
+      logLine(s, "log.jpCatalogReady", { n: nets + lines }, "ok");
       return s;
     });
     refreshJoyproxyGeo(next.joyproxy.network).catch(() => {});
@@ -599,7 +603,7 @@ export async function runJoyproxy(opts = {}) {
     return failJoyproxy("err.noStatic");
   }
 
-  const doApply = opts.apply !== undefined ? Boolean(opts.apply) : jp.mode === "apply";
+  const doApply = Boolean(opts.apply);
   const once = Boolean(opts.once);
   const timed = !once && kind === "dynamic" && Boolean(jp.timed);
   const intervalMs = timed ? Math.max(0, Number(jp.intervalSec) || 0) * 1000 : 0;
@@ -611,9 +615,9 @@ export async function runJoyproxy(opts = {}) {
     s.joyproxy.running = true;
     s.joyproxy.applySession = doApply;
     s.joyproxy.rows = [];
-    if (timed && doApply) logLine(s, "log.jpStartTimedApply");
-    else if (timed) logLine(s, "log.jpStartTimedTest");
+    if (doApply && timed) logLine(s, "log.jpStartTimedApply");
     else if (doApply) logLine(s, "log.jpStartApply");
+    else if (timed) logLine(s, "log.jpStartTimedTest");
     else logLine(s, "log.jpStartTest");
     return s;
   });
@@ -653,7 +657,6 @@ export async function runJoyproxy(opts = {}) {
       rows.push(row);
       await patchState((s) => {
         s.joyproxy.rows = rows.slice(-50);
-        logLine(s, "log.extracted", { proxy: shortProxy(extracted) });
         return s;
       });
 
@@ -664,68 +667,69 @@ export async function runJoyproxy(opts = {}) {
         });
       }
 
-      const result = await testProxy(row, { quiet: true, skipRecent: true, fromJoyproxy: true });
-      row.status = result.ok ? "成功" : "失败";
-      row.latency = result.ok ? result.geo.latency : null;
-      row.note = result.ok ? formatIpLine(result.geo.ip, result.geo.country) : result.error;
-      row.proxy = result.ok ? result.proxy : { ...extracted, protocol: row.protocol };
-      row.geo = result.ok ? result.geo : null;
-      await patchState((s) => {
-        s.joyproxy.rows = rows.slice(-50);
-        if (result.ok) {
-          logLine(
-            s,
-            "log.jpRowOk",
-            { n: row.index, proxy: shortProxy(extracted), ms: row.latency, note: row.note },
-            "ok"
-          );
-        } else {
-          logLine(
-            s,
-            "log.jpRowFail",
-            { n: row.index, proxy: shortProxy(extracted), detail: result.error },
-            "error"
-          );
-        }
-        return s;
-      });
+      let applied = null;
+      let result = null;
+      if (doApply) {
+        applied = await connectProxy(
+          {
+            host: extracted.host,
+            port: extracted.port,
+            protocol: row.protocol,
+            username: row.username,
+            password: row.password,
+          },
+          { skipTest: true, fromJoyproxy: true }
+        );
+        row.status = applied.ok ? "成功" : "失败";
+        row.latency = applied.ok ? applied.geo?.latency : null;
+        row.note = applied.ok
+          ? formatIpLine(applied.geo?.ip, applied.geo?.country)
+          : applied.error || "";
+        row.proxy = applied.ok ? applied.state?.connection || extracted : { ...extracted, protocol: row.protocol };
+        row.geo = applied.ok ? applied.geo : null;
+      } else {
+        result = await testProxy(row, { skipRecent: true, fromJoyproxy: true });
+        row.status = result.ok ? "成功" : "失败";
+        row.latency = result.ok ? result.geo.latency : null;
+        row.note = result.ok ? formatIpLine(result.geo.ip, result.geo.country) : result.error;
+        row.proxy = result.ok ? result.proxy : { ...extracted, protocol: row.protocol };
+        row.geo = result.ok ? result.geo : null;
+      }
 
       if (!(await stillJoyRunning())) break;
 
-      if (result.ok) {
-        okCount += 1;
-        if (doApply && (timed || switched === 0)) {
-          const applied = await connectProxy(row.proxy, {
-            skipTest: true,
-            geo: result.geo,
-            fromJoyproxy: true,
-          });
-          if (applied.ok) {
-            switched += 1;
-            if (!(await stillJoyRunning()) && doApply) {
-              await disconnect();
-              break;
-            }
-            if (timed && rows.length < maxTests && !(await dwellJoy(intervalMs))) break;
-            continue;
+      await patchState((s) => {
+        s.joyproxy.rows = rows.slice(-50);
+        return s;
+      });
+
+      if (doApply) {
+        if (applied?.ok) {
+          okCount += 1;
+          switched += 1;
+          if (!(await stillJoyRunning())) {
+            await disconnect();
+            break;
           }
+          if (timed && rows.length < maxTests && !(await dwellJoy(intervalMs))) break;
+          continue;
+        }
+        if (applied && !applied.ok) {
           await patchState((s) => {
             logLine(s, "log.applyFail", { detail: applied.error }, "error");
             return s;
           });
         }
+      } else if (result?.ok) {
+        okCount += 1;
       }
 
       if (timed && rows.length < maxTests && !(await dwellJoy(intervalMs))) break;
     }
 
-    const total = rows.length;
-    const pct = total ? Math.round((okCount / total) * 100) : 0;
     const next = await patchState((s) => {
       s.joyproxy.running = false;
       s.joyproxy.rows = rows.slice(-50);
-      if (doApply) logLine(s, "log.doneApply", { ok: okCount, total, pct, switched }, okCount ? "ok" : "warn");
-      else logLine(s, "log.doneProbe", { ok: okCount, total, pct }, okCount ? "ok" : "warn");
       return s;
     });
     return { ok: true, state: decorate(next) };
@@ -760,16 +764,23 @@ export async function refreshRealIp() {
 
 function asProxy(input) {
   if (!input) return null;
+  let proxy = null;
   if (input.host && input.port) {
-    return {
+    proxy = {
       host: input.host,
       port: Number(input.port),
       protocol: asProto(input.protocol),
       username: input.username || "",
       password: input.password || "",
     };
+  } else {
+    proxy = parseProxyInput(input.raw || "", asProto(input.protocol));
   }
-  return parseProxyInput(input.raw || "", asProto(input.protocol));
+  if (!proxy) return null;
+  // Address has no protocol switch. A saved socks5 draft would drop the password
+  // on the way out, because Chrome cannot attach credentials to SOCKS5.
+  if (proxy.username && proxy.protocol === "socks5") proxy = { ...proxy, protocol: "http" };
+  return proxy;
 }
 
 async function probeProxy(proxy, connection, settings, opts = {}) {
@@ -800,16 +811,8 @@ async function probeProxy(proxy, connection, settings, opts = {}) {
   }
 }
 
-async function ensureRelayReady(proxy, settings) {
-  if (!shouldUseLocalRelay(proxy, settings)) return;
-  const ok = await ensureLocalRelay(proxy, settings);
-  if (!ok) {
-    throw new Error(localRelayRequiredError(proxy, settings, chrome.runtime.id));
-  }
-}
-
 export async function testProxy(input, opts = {}) {
-  const proxy = asProxy(input);
+  let proxy = asProxy(input);
   if (!proxy) {
     return { ok: false, error: t("err.needPaste") };
   }
@@ -819,7 +822,6 @@ export async function testProxy(input, opts = {}) {
   const state = await loadState();
   await refreshBadge(state, "testing");
   try {
-    await ensureRelayReady(proxy, state.settings);
     const probed = await probeProxy(proxy, state.connection, state.settings, opts);
     const used = probed.proxy;
     const geo = probed.geo;
@@ -847,7 +849,12 @@ export async function testProxy(input, opts = {}) {
             ip: geo.ip,
             country: geo.country || "",
             ms: geo.latency,
-            howKey: probed.via === "whitelist" && hasHttpAuth(proxy) ? "log.testOkWhitelist" : "",
+            howKey:
+              probed.geo?.via === "native"
+                ? "log.testOkFresh"
+                : probed.via === "whitelist" && hasHttpAuth(proxy)
+                  ? "log.testOkWhitelist"
+                  : "",
           },
           "ok"
         );
@@ -879,11 +886,13 @@ export async function connectProxy(input, opts = {}) {
     await stopOtherRotators();
   }
 
+  const opened = await loadState();
   let geo = opts.geo || null;
   if (!opts.skipTest) {
-    const pre = await loadState();
+    const pre = opened;
     let tested = pre.lastTest;
     const same =
+      !freshSessionOnApply(pre.settings) &&
       tested?.ok &&
       tested.proxy?.host === proxy.host &&
       Number(tested.proxy?.port) === Number(proxy.port) &&
@@ -892,6 +901,7 @@ export async function connectProxy(input, opts = {}) {
       const result = await testProxy(proxy, {
         fromJoyproxy: Boolean(opts.fromJoyproxy),
         skipRecent: Boolean(opts.fromJoyproxy || opts.fromExtract),
+        quiet: true,
       });
       if (!result.ok) return result;
       tested = result.state.lastTest;
@@ -917,27 +927,15 @@ async function commitConnection(proxy, geo, opts = {}) {
   }
 
   try {
-    await applyBrowserProxy(proxy, state.settings);
+    if (freshSessionOnApply(state.settings)) {
+      await resetProxyTransport();
+    }
+    const dialHost = await applyBrowserProxy(proxy, state.settings, {
+      freshDial: freshSessionOnApply(state.settings),
+    });
+    proxy = { ...proxy, dialHost };
   } catch (err) {
     return { ok: false, error: humanizeError(err) };
-  }
-
-  let verifiedGeo = geo;
-  if (hasHttpAuth(proxy)) {
-    try {
-      await ensureRelayReady(proxy, state.settings);
-      await ensureOffscreenDocument();
-      await sleep(800);
-      verifiedGeo = await verifyAuthTunnel(15000);
-    } catch (err) {
-      setPendingAuth(null);
-      try {
-        await clearProxyConfig();
-      } catch {
-        /* ignore */
-      }
-      return { ok: false, error: chromeProxyAuthHelp(err, proxy, state.settings) };
-    }
   }
 
   const rolled = hasRandomPrivacy(state.settings.privacy)
@@ -957,10 +955,10 @@ async function commitConnection(proxy, geo, opts = {}) {
       fromExtract: Boolean(opts.fromExtract),
       fromJoyproxy: Boolean(opts.fromJoyproxy),
       productName: opts.productName || "",
-      exitIp: verifiedGeo.ip,
-      country: verifiedGeo.country,
-      countryCode: verifiedGeo.countryCode || countryCode(verifiedGeo.country),
-      latency: verifiedGeo.latency,
+      exitIp: "",
+      country: "",
+      countryCode: "",
+      latency: geo?.latency ?? null,
       connectedAt: Date.now(),
     };
     s.source = opts.fromJoyproxy ? "joyproxy" : "own";
@@ -969,17 +967,32 @@ async function commitConnection(proxy, geo, opts = {}) {
     );
     if (saved) {
       saved.lastResult = "通";
-      saved.lastLatency = verifiedGeo?.latency ?? saved.lastLatency;
+      saved.lastLatency = geo?.latency ?? saved.lastLatency;
+    }
+    if (!opts.skipTest && geo?.ip) {
+      s.lastTest = {
+        ok: true,
+        proxy,
+        ...geo,
+        at: Date.now(),
+      };
+      logLine(
+        s,
+        "log.testOk",
+        {
+          proxy: shortProxy(proxy),
+          ip: geo.ip,
+          country: geo.country || "",
+          ms: geo.latency,
+        },
+        "ok"
+      );
     }
     pushLog(
       s,
       {
         key: "log.connected",
-        params: {
-          proxy: shortProxy(proxy),
-          geo: formatIpLine(verifiedGeo.ip, verifiedGeo.country, opts.skipTest ? "—" : "?"),
-          skipKey: opts.skipTest ? "log.skipTest" : "",
-        },
+        params: { proxy: shortProxy(proxy) },
       },
       "ok"
     );
@@ -987,7 +1000,7 @@ async function commitConnection(proxy, geo, opts = {}) {
   });
   await refreshBadge(next);
   refreshRealIp().catch(() => {});
-  return { ok: true, state: decorate(next) };
+  return { ok: true, state: decorate(next), geo: geo || {} };
 }
 
 export async function disconnect() {
@@ -1026,9 +1039,6 @@ export async function retestCurrent() {
 
 export async function applyProfile(id) {
   const state = await loadState();
-  if (state.extract?.mode === "apply" || state.extract?.mode === "switch") {
-    return { ok: false, error: t("err.applyLocked") };
-  }
   const profile = state.profiles.find((p) => p.id === id);
   if (!profile) return { ok: false, error: t("err.profileMissing") };
   await patchState((s) => {
@@ -1042,7 +1052,7 @@ export async function applyProfile(id) {
     };
     return s;
   });
-  return connectProxy(profile);
+  return connectProxy(profile, { skipTest: true });
 }
 
 export async function upsertProfile(profile) {
@@ -1335,12 +1345,12 @@ async function fetchExtractBatch(extract) {
   return extractHostPorts(text, extract.regex);
 }
 
-export async function runExtract() {
+export async function runExtract(opts = {}) {
   const opened = await loadState();
   const url = (opened.extract.url || "").trim();
   if (!url) return { ok: false, error: t("err.needApiUrl") };
 
-  const applyOnOk = opened.extract.mode === "apply" || opened.extract.mode === "switch";
+  const applyOnOk = Boolean(opts.apply);
   const timed = Boolean(opened.extract.timed);
   const protocol = asProto(opened.extract.protocol);
   const auth = {
@@ -1349,7 +1359,7 @@ export async function runExtract() {
   };
   const count = Number(opened.extract.count) || 0;
   const intervalMs = timed ? Math.max(0, Number(opened.extract.intervalSec) || 0) * 1000 : 0;
-  const maxTests = timed ? (count > 0 ? count : Number.POSITIVE_INFINITY) : 50;
+  const maxTests = timed ? (count > 0 ? count : Number.POSITIVE_INFINITY) : applyOnOk ? 1 : 50;
 
   await stopOtherRotators("extract");
   await patchState((s) => {
@@ -1408,26 +1418,38 @@ export async function runExtract() {
         return s;
       });
 
-      const result = await testProxy(
-        {
-          host: item.host,
-          port: item.port,
-          protocol,
-          username: auth.username,
-          password: auth.password,
-        },
-        { quiet: true }
-      );
-      row.status = result.ok ? "成功" : "失败";
-      row.latency = result.ok ? result.geo.latency : null;
-      row.note = result.ok ? formatIpLine(result.geo.ip, result.geo.country) : result.error;
-      row.proxy = result.ok
-        ? result.proxy
-        : { ...item, protocol, username: auth.username, password: auth.password };
-      row.geo = result.ok ? result.geo : null;
+      const proxyItem = {
+        host: item.host,
+        port: item.port,
+        protocol,
+        username: auth.username,
+        password: auth.password,
+      };
+      let applied = null;
+      let result = null;
+      if (applyOnOk) {
+        applied = await connectProxy(proxyItem, { skipTest: true, fromExtract: true });
+        row.status = applied.ok ? "成功" : "失败";
+        row.latency = applied.ok ? applied.geo?.latency : null;
+        row.note = applied.ok
+          ? formatIpLine(applied.geo?.ip, applied.geo?.country)
+          : applied.error || "";
+        row.proxy = applied.ok ? applied.state?.connection || proxyItem : proxyItem;
+        row.geo = applied.ok ? applied.geo : null;
+      } else {
+        result = await testProxy(proxyItem, { quiet: true });
+        row.status = result.ok ? "成功" : "失败";
+        row.latency = result.ok ? result.geo.latency : null;
+        row.note = result.ok ? formatIpLine(result.geo.ip, result.geo.country) : result.error;
+        row.proxy = result.ok ? result.proxy : proxyItem;
+        row.geo = result.ok ? result.geo : null;
+      }
+
+      if (!(await stillRunning())) break;
+
       await patchState((s) => {
         s.extract.rows = rows.slice();
-        if (result.ok) {
+        if (applyOnOk ? applied?.ok : result?.ok) {
           logLine(
             s,
             "log.apiRowOk",
@@ -1438,45 +1460,36 @@ export async function runExtract() {
           logLine(
             s,
             "log.apiRowFail",
-            { n: row.index, addr: `${item.host}:${item.port}`, detail: result.error },
+            {
+              n: row.index,
+              addr: `${item.host}:${item.port}`,
+              detail: applyOnOk ? applied?.error : result?.error,
+            },
             "error"
           );
         }
         return s;
       });
 
-      if (!(await stillRunning())) break;
-
-      if (result.ok) {
-        okCount += 1;
-        if (applyOnOk && (timed || switched === 0)) {
-          const applied = await connectProxy(row.proxy, { skipTest: true, geo: result.geo, fromExtract: true });
-          if (applied.ok) {
-            switched += 1;
-            await patchState((s) => {
-              logLine(
-                s,
-                "log.connected",
-                {
-                  proxy: `${item.host}:${item.port}`,
-                  geo: formatIpLine(result.geo.ip, result.geo.country),
-                },
-                "ok"
-              );
-              return s;
-            });
-            if (!(await stillRunning()) && applyOnOk) {
-              await disconnect();
-              break;
-            }
-            if (timed && rows.length < maxTests && !(await dwell(intervalMs))) break;
-            continue;
+      if (applyOnOk) {
+        if (applied?.ok) {
+          okCount += 1;
+          switched += 1;
+          if (!(await stillRunning())) {
+            await disconnect();
+            break;
           }
+          if (timed && rows.length < maxTests && !(await dwell(intervalMs))) break;
+          continue;
+        }
+        if (applied && !applied.ok) {
           await patchState((s) => {
             logLine(s, "log.applyFail", { detail: applied.error }, "error");
             return s;
           });
         }
+      } else if (result?.ok) {
+        okCount += 1;
       }
 
       if (timed && rows.length < maxTests && !(await dwell(intervalMs))) break;
@@ -1710,11 +1723,13 @@ export async function refreshBadge(state, phase) {
 function geoErrorParts(err) {
   const msg = err?.message || String(err || "");
   if (/abort/i.test(msg)) return { detailKey: "err.timeout" };
+  if (/native messaging|native relay|Specified native/i.test(msg)) return { detailKey: "err.relayInstall" };
   if (/ECONNREFUSED|connection refused|127\.0\.0\.1:17890|127\.0\.0\.1/i.test(msg)) {
     return { detailKey: "err.relayDown" };
   }
   if (/TUNNEL|ERR_TUNNEL/i.test(msg)) return { detailKey: "err.tunnel" };
-  if (/Failed to fetch|NetworkError|net::|407|ERR_PROXY|PROXY|showing error page|chrome-error/i.test(msg)) {
+  if (/407|Proxy Authentication Required/i.test(msg)) return { detailKey: "err.httpCredsRejected" };
+  if (/Failed to fetch|NetworkError|net::|ERR_PROXY|showing error page|chrome-error/i.test(msg)) {
     return { detailKey: "err.fetch" };
   }
   if (/检测通道 HTTP 5\d\d|lookup channel HTTP 5\d\d/i.test(msg)) return { detailKey: "err.geo5xx" };
@@ -1756,21 +1771,14 @@ function errorParams(err, extra = {}) {
 function authProxyFailure(err, proxy) {
   const msg = String(err?.message || err || "");
   if (!hasHttpAuth(proxy)) return humanizeError(err);
+  if (/CONNECT failed|native relay|native probe/i.test(msg)) return humanizeError(err);
   if (/abort|超时|timeout|timed out|TUNNEL|ERR_TUNNEL|407|检测通道|lookup channel|Failed to fetch|net::/i.test(msg)) {
     return t("err.authNo407");
   }
   return humanizeError(err);
 }
 
-function chromeProxyAuthHelp(err, proxy, settings) {
-  const raw = String(err?.message || err || "");
-  if (shouldUseLocalRelay(proxy, settings)) {
-    if (/本地转发未启动|Local relay is not running/i.test(raw)) return raw;
-    if (/refused|17890|LOCAL_RELAY/i.test(raw)) {
-      return localRelayRequiredError(proxy, settings, chrome.runtime.id);
-    }
-    return t("err.relayRetry", { detail: humanizeError(err) });
-  }
+function chromeProxyAuthHelp(err, proxy) {
   return authProxyFailure(err, proxy);
 }
 

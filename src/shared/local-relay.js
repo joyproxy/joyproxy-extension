@@ -4,10 +4,22 @@ import { t } from "./i18n.js";
 export const LOCAL_RELAY_HOST = "127.0.0.1";
 export const DEFAULT_LOCAL_RELAY_PORT = 17890;
 
+let relayLive = false;
+
+export function markRelayLive(on) {
+  relayLive = Boolean(on);
+}
+
+export function isRelayLive() {
+  return relayLive;
+}
+
+export function wantLocalRelay() {
+  return false;
+}
+
 export function shouldUseLocalRelay(proxy, settings) {
-  if (!hasHttpAuth(proxy)) return false;
-  if (settings?.useLocalRelay === false) return false;
-  return true;
+  return relayLive && hasHttpAuth(proxy) && wantLocalRelay(proxy, settings);
 }
 
 export function relayPort(settings) {

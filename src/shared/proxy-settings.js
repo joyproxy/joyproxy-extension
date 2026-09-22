@@ -1,14 +1,46 @@
 import { browserProxyTarget, shouldUseLocalRelay } from "./local-relay.js";
 import { resolveGeoTarget } from "./geo.js";
-import { ensureOffscreenDocument } from "./offscreen-fetch.js";
+import { closeOffscreenDocument, ensureOffscreenDocument } from "./offscreen-fetch.js";
 import { DEFAULT_BYPASS } from "./store.js";
 
 let authHandlerInstalled = false;
 let pendingAuth = null;
 let testLock = Promise.resolve();
+const gatewayIpCache = new Map();
 
 export function hasHttpAuth(proxy) {
   return proxy?.protocol !== "socks5" && Boolean(proxy?.username && String(proxy.username).length);
+}
+
+export function freshSessionOnApply(settings) {
+  return settings?.forceNewSessionOnApply !== false;
+}
+
+/** Drop proxy + offscreen fetcher so Chrome is more likely to open a new upstream TCP session. */
+export async function resetProxyTransport() {
+  setPendingAuth(null);
+  try {
+    await closeOffscreenDocument();
+  } catch {
+    /* ignore */
+  }
+  try {
+    await setProxyConfig({ mode: "direct" });
+    await waitProxyMode("direct", 800);
+  } catch {
+    try {
+      await clearProxyConfig();
+    } catch {
+      /* ignore */
+    }
+  }
+  await sleep(500);
+  try {
+    await clearProxyConfig();
+  } catch {
+    /* ignore */
+  }
+  await sleep(400);
 }
 
 function sleep(ms) {
@@ -159,6 +191,53 @@ export function installAuthHandler() {
   );
 }
 
+function isIpv4(host) {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(String(host || ""));
+}
+
+async function lookupGatewayIpv4(host) {
+  const name = String(host || "").trim().replace(/\.$/, "");
+  if (!name) return [];
+  if (isIpv4(name)) return [name];
+  const hit = gatewayIpCache.get(name);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000 && hit.ips.length) return hit.ips;
+  const attempts = [
+    [
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=A`,
+      { Accept: "application/dns-json" },
+    ],
+    [`https://dns.google/resolve?name=${encodeURIComponent(name)}&type=A`, { Accept: "application/json" }],
+  ];
+  const ips = [];
+  for (const [url, headers] of attempts) {
+    try {
+      const res = await fetch(url, { headers, cache: "no-store" });
+      if (!res.ok) continue;
+      const json = await res.json();
+      for (const ans of json.Answer || []) {
+        if (Number(ans.type) === 1 && isIpv4(ans.data)) ips.push(ans.data);
+      }
+      if (ips.length) break;
+    } catch {
+      /* try the next resolver */
+    }
+  }
+  const unique = [...new Set(ips)];
+  if (unique.length) gatewayIpCache.set(name, { ips: unique, at: Date.now() });
+  return unique;
+}
+
+/** Chrome pools proxy sockets and proxy auth by host string. A new name forces a new TCP + login. */
+export async function assignDialHost(proxy, fresh) {
+  const real = String(proxy?.host || "").trim();
+  if (!fresh) return proxy?.dialHost || real;
+  const ips = await lookupGatewayIpv4(real);
+  if (!ips.length) return real;
+  const ip = ips[Math.floor(Math.random() * ips.length)];
+  const nonce = `jp${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  return `${nonce}.${ip}.nip.io`;
+}
+
 async function applyFixedProxy(proxy, bypassList) {
   await setProxyConfig({
     mode: "fixed_servers",
@@ -173,9 +252,10 @@ async function applyFixedProxy(proxy, bypassList) {
   });
 }
 
-export async function applyBrowserProxy(proxy, settingsOrBypass) {
+export async function applyBrowserProxy(proxy, settingsOrBypass, opts = {}) {
   const settings = normalizeProxySettings(settingsOrBypass);
-  const applied = browserProxyTarget(proxy, settings);
+  const dialHost = await assignDialHost(proxy, Boolean(opts.freshDial));
+  const applied = browserProxyTarget({ ...proxy, host: dialHost }, settings);
   if (shouldUseLocalRelay(proxy, settings)) {
     setPendingAuth(null);
   } else {
@@ -189,11 +269,12 @@ export async function applyBrowserProxy(proxy, settingsOrBypass) {
   if (wantPac && !hasHttpAuth(proxy)) {
     await setProxyConfig({
       mode: "pac_script",
-      pacScript: { data: buildRoutingPac(proxy, { allowOnly, include, exclude }) },
+      pacScript: { data: buildRoutingPac(applied, { allowOnly, include, exclude }) },
     });
-    return;
+    return dialHost;
   }
   await applyFixedProxy(applied, exclude);
+  return dialHost;
 }
 
 export async function restoreProxy(saved) {
@@ -219,7 +300,8 @@ async function waitProxyMode(mode, timeoutMs = 1500) {
 }
 
 async function applyTestProxy(proxy, connection, settings) {
-  const applied = browserProxyTarget(proxy, settings);
+  const dialHost = await assignDialHost(proxy, freshSessionOnApply(settings));
+  const applied = browserProxyTarget({ ...proxy, host: dialHost }, settings);
   if (hasHttpAuth(proxy)) {
     if (!shouldUseLocalRelay(proxy, settings)) {
       setPendingAuth(proxy);
@@ -234,16 +316,26 @@ async function applyTestProxy(proxy, connection, settings) {
   const testHost = resolveGeoTarget(settings).host;
   await setProxyConfig({
     mode: "pac_script",
-    pacScript: { data: buildTestPac(proxy, connection, testHost) },
+    pacScript: { data: buildTestPac(applied, connection, testHost) },
   });
   await waitProxyMode("pac_script");
 }
 
 async function withTestProxy(proxy, connection, settings, fn) {
   const current = await getProxySettings();
+  if (freshSessionOnApply(settings)) {
+    await resetProxyTransport();
+  }
   await applyTestProxy(proxy, connection, settings);
+  if (freshSessionOnApply(settings) && hasHttpAuth(proxy)) {
+    try {
+      await closeOffscreenDocument();
+    } catch {
+      /* ignore */
+    }
+  }
   await ensureOffscreenDocument();
-  await sleep(hasHttpAuth(proxy) ? 1200 : 200);
+  await sleep(hasHttpAuth(proxy) ? 1400 : 200);
   try {
     return await fn();
   } finally {

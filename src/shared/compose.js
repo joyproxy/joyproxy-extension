@@ -55,10 +55,11 @@ export function bindComposer(root) {
     const parsed = parseFromFields() || {};
     const host = parsed.host || raw.value.trim();
     const port = parsed.port || Number((portEl?.value || "").trim()) || 0;
+    const username = user.value.trim() || parsed.username || "";
     return {
       raw: host && port ? `${host}:${port}` : host,
-      protocol,
-      username: user.value.trim() || parsed.username || "",
+      protocol: proto ? protocol : "http",
+      username,
       password: pass.value || parsed.password || "",
       host,
       port,
@@ -67,7 +68,7 @@ export function bindComposer(root) {
   }
 
   function load(draft) {
-    protocol = asProto(draft.protocol);
+    protocol = proto ? asProto(draft.protocol) : "http";
     const parsed = parseProxyInput(draft.raw || "", protocol);
     if (parsed) {
       raw.value = parsed.host;
@@ -153,10 +154,7 @@ export function bindComposer(root) {
   function shouldRestore() {
     if (!currentConn) return false;
     if (restoreInExtractTable()) return false;
-    if (locked || currentConn.fromExtract || currentConn.fromJoyproxy) return true;
-    const d = read();
-    if (!d.host || !d.port) return true;
-    return d.host === currentConn.host && Number(d.port) === Number(currentConn.port);
+    return true;
   }
 
   function setTip(el, text) {
@@ -187,7 +185,7 @@ export function bindComposer(root) {
     }
     connectBtn.textContent = t("connect");
     connectBtn.classList.add("btn-primary");
-    connectBtn.title = t("connect.skipTip");
+    connectBtn.title = "";
   }
 
   async function persist(extra = {}) {
@@ -270,7 +268,7 @@ export function bindComposer(root) {
   testBtn.addEventListener("click", () => run("TEST"));
   connectBtn.addEventListener("click", (e) => {
     if (shouldRestore()) return run("DISCONNECT");
-    run("CONNECT", { skipTest: e.shiftKey });
+    run("CONNECT", { skipTest: true });
   });
 
   async function saveCurrent() {

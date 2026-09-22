@@ -84,8 +84,11 @@ header {
 .notice-alert[hidden] { display: none !important; }
 .composer-grid {
   display: grid;
-  grid-template-columns: minmax(138px, 1fr) 1fr 1fr;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr);
   gap: 8px;
+}
+.composer-grid [data-user] {
+  min-width: 0;
 }
 .composer-actions {
   display: flex;
@@ -198,8 +201,49 @@ header {
   gap: 8px;
   margin-bottom: 8px;
 }
-#jp-run, #btn-extract { margin-top: 10px; }
-#jp-latest, #extract-latest {
+
+/* 网络 + 会话 + 粘性时长：会话「粘性/轮换」始终横排，窄屏时优先压缩时长列 */
+.jp-mode-row {
+  align-items: flex-end;
+}
+.jp-mode-row > .field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.jp-mode-row > .jp-mode-session {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.jp-mode-row > #jp-duration-wrap {
+  flex: 0 1 5.75rem;
+  min-width: 4.5rem;
+  max-width: 6.5rem;
+}
+.jp-mode-row .jp-mode-session .seg {
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: nowrap;
+}
+.jp-mode-row .seg button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding-left: 8px;
+  padding-right: 8px;
+  font-size: 12px;
+}
+.composer-actions #btn-extract-test,
+.composer-actions #jp-test {
+  min-width: 5.5em;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.composer-actions #btn-extract-connect,
+.composer-actions #jp-connect {
+  flex: 1;
+  min-width: 0;
+}
+#extract-latest {
   margin-top: 10px;
   max-height: 168px;
   overflow: auto;

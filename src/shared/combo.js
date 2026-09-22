@@ -34,12 +34,28 @@ export function bindCombo({ input, toggle, menu, getItems, onSelect }) {
     }
   }
 
+  function menuWidth(rect) {
+    const pad = 8;
+    if (input.dataset.wideCombo !== "true") return rect.width;
+    let max = 0;
+    for (const item of items()) {
+      const label = String(item.label || item.value || "");
+      max = Math.max(max, label.length);
+    }
+    const est = max * 8 + 36;
+    const cap = Math.max(120, window.innerWidth - pad * 2);
+    return Math.min(cap, Math.max(rect.width, est, 280));
+  }
+
   function place() {
     const rect = input.getBoundingClientRect();
     const pad = 8;
+    const wide = input.dataset.wideCombo === "true";
+    const w = menuWidth(rect);
     menu.style.position = "fixed";
-    menu.style.left = `${Math.max(pad, rect.left)}px`;
-    menu.style.width = `${rect.width}px`;
+    menu.classList.toggle("is-wide", wide);
+    menu.style.left = `${Math.max(pad, Math.min(rect.left, window.innerWidth - w - pad))}px`;
+    menu.style.width = `${w}px`;
     menu.style.right = "auto";
     menu.style.zIndex = "80";
     const spaceBelow = window.innerHeight - rect.bottom - pad;
@@ -132,6 +148,9 @@ export function bindSelect(select) {
   select.tabIndex = -1;
   select.parentNode.insertBefore(wrap, select);
   wrap.append(input, toggle, select);
+  if (/^jp-(country|state|city|line|network|duration)$/.test(select.id)) {
+    input.dataset.wideCombo = "true";
+  }
 
   const combo = bindCombo({
     input,

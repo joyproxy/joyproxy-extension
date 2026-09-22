@@ -106,7 +106,7 @@ textarea { resize: vertical; min-height: 72px; }
 .row > * { flex: 1; }
 .host-port {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px;
+  grid-template-columns: minmax(0, 1fr) 67px;
   gap: 8px;
   align-items: end;
 }
@@ -375,6 +375,12 @@ a.link:hover { text-decoration: underline; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.combo-menu.is-wide .combo-item {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  line-height: 1.35;
 }
 .combo-item:hover,
 .combo-item.active { background: var(--hover); }

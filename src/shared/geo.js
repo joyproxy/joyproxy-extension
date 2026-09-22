@@ -168,9 +168,17 @@ function parseGeoFromText(text, target) {
   throw new Error("检测通道未返回 IP");
 }
 
+function geoUrlWithSessionNonce(url) {
+  const raw = String(url || "").trim();
+  if (!raw) return raw;
+  const sep = raw.includes("?") ? "&" : "?";
+  return `${raw}${sep}_jp=${Date.now()}`;
+}
+
 async function readGeoText(url, timeoutMs, method = "GET", opts = {}) {
+  const requestUrl = opts.authTest ? geoUrlWithSessionNonce(url) : url;
   if (globalThis.chrome?.offscreen) {
-    return fetchThroughOffscreen(url, timeoutMs, {
+    return fetchThroughOffscreen(requestUrl, timeoutMs, {
       method,
       // Worker fetch in offscreen triggers onAuthRequired; main-thread fetch does not.
       useMainThread: false,
@@ -179,7 +187,7 @@ async function readGeoText(url, timeoutMs, method = "GET", opts = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
+    const res = await fetch(requestUrl, {
       method,
       signal: ctrl.signal,
       cache: "no-store",
@@ -221,6 +229,32 @@ function geoTargets(settings, opts = {}) {
     list.push(item.url === primary.url ? primary : { ...item, host: safeHost(item.url), raw: false });
   }
   return list;
+}
+
+export async function fetchGeoWithNative(proxy, probeViaNative, timeoutMs = 12000) {
+  const targets = [
+    { url: "https://api.ipify.org?format=json", ipKey: "ip", countryKey: "", host: "api.ipify.org" },
+    { url: "https://ipinfo.io/json", ipKey: "ip", countryKey: "country", host: "ipinfo.io" },
+  ];
+  const started = Date.now();
+  let lastErr = new Error("检测通道失败");
+  for (const target of targets) {
+    try {
+      const got = await probeViaNative(proxy, target.url, timeoutMs);
+      if (got.status >= 400) {
+        const ip = extractIpFromText(got.text, target);
+        if (ip && got.status < 500) {
+          return { ip, country: "", countryCode: "", latency: Date.now() - started, status: got.status, via: "native" };
+        }
+        throw new Error(`检测通道 HTTP ${got.status}（${target.host}）`);
+      }
+      const geo = parseGeoFromText(got.text, target);
+      return { ...geo, latency: Date.now() - started, status: got.status, via: "native" };
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastErr;
 }
 
 export async function fetchGeo(settings, timeoutMs = 8000, opts = {}) {

@@ -85,6 +85,7 @@ export const DEFAULT_STATE = {
     proxyInclude: [],
     useLocalRelay: false,
     localRelayPort: 17890,
+    forceNewSessionOnApply: true,
     panelMode: "side",
     panelModeRev: 1,
     uiLocale: "auto",

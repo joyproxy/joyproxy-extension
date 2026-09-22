@@ -38,7 +38,18 @@ Test any proxy in this browser, then apply it. Use your own host:port, an extrac
 
 ## 详细介绍（商店长描述）
 
+没有单独的 What's new 栏时，把下面整段贴进 **Store listing → Description**（各语言各贴一份）。更新说明放在最上面。
+
 ### English
+
+What's new in 1.4.7
+
+• Rotating products: sticky or rotating session, country / state / city targeting, HTTP username and password only
+• Extract uses the upgraded v2 / gateway APIs; long wire usernames are used as returned
+• JoyProxy tab height follows content like Address and API; result rows stay visible
+• SOCKS5 toggles removed (Chrome cannot send SOCKS credentials)
+
+---
 
 JoyProxy is a browser proxy workbench for Chrome, Edge, Brave, and other Chromium browsers.
 
@@ -53,9 +64,20 @@ Also included:
 - Advanced: proxy all sites or an allow-list, User-Agent, WebRTC, cookies, optional fingerprint-related settings
 - Languages: Simplified Chinese, Traditional Chinese, English
 
+If the Chrome Web Store is unavailable, download the developer-mode zip and load it unpacked: https://github.com/joyproxy/joyproxy-extension/releases/latest/download/joyproxy-extension-unpacked.zip
+
 Privacy policy: https://www.joyproxy.com/privacy-extension.html
 
 ### 简体中文
+
+1.4.7 更新
+
+• 动态产品：粘性 / 轮换会话，国家 / 省 / 市定位，仅支持 HTTP 账密
+• 提取走升级后的 v2 / gateway 接口，长用户名按返回结果使用
+• JoyProxy 栏高度随内容伸缩，和「代理地址」「API」一样；结果表能看到每一行
+• 去掉 SOCKS5 开关（Chrome 无法给 SOCKS 带账密）
+
+---
 
 JoyProxy 用来在 Chrome / Edge / Brave 等 Chromium 浏览器里测代理、切代理。
 
@@ -70,9 +92,20 @@ JoyProxy 用来在 Chrome / Edge / Brave 等 Chromium 浏览器里测代理、�
 - 高级：全部走代理或仅名单走代理、User-Agent、WebRTC、清理 Cookie，以及可选的浏览器标识设置
 - 界面：简体中文、繁体中文、英语
 
+访问不了 Chrome 应用商店时，下载开发者模式安装包解压后加载：https://github.com/joyproxy/joyproxy-extension/releases/latest/download/joyproxy-extension-unpacked.zip
+
 隐私政策：https://www.joyproxy.com/privacy-extension.html
 
 ### 繁體中文
+
+1.4.7 更新
+
+• 動態產品：黏性 / 輪換工作階段，國家 / 省 / 市定位，僅支援 HTTP 帳密
+• 提取走升級後的 v2 / gateway 介面，長使用者名稱依回傳結果使用
+• JoyProxy 欄高度隨內容伸縮，和「代理地址」「API」一樣；結果表看得到每一列
+• 去掉 SOCKS5 開關（Chrome 無法幫 SOCKS 帶帳密）
+
+---
 
 JoyProxy 用來在 Chrome / Edge / Brave 等 Chromium 瀏覽器裡測代理、切代理。
 
@@ -86,6 +119,8 @@ JoyProxy 用來在 Chrome / Edge / Brave 等 Chromium 瀏覽器裡測代理、�
 - 登入後同步 JoyProxy 動態 / 靜態線路；「管理」打開用戶後台
 - 進階：全部走代理或僅名單走代理、User-Agent、WebRTC、清理 Cookie，以及可選的瀏覽器標識設定
 - 介面：簡體中文、繁體中文、英語
+
+若無法開啟 Chrome 線上應用程式商店，請下載開發人員模式安裝包解壓後載入：https://github.com/joyproxy/joyproxy-extension/releases/latest/download/joyproxy-extension-unpacked.zip
 
 隱私權政策：https://www.joyproxy.com/privacy-extension.html
 

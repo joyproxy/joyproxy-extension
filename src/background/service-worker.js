@@ -79,7 +79,7 @@ async function handle(msg, sender) {
     case "REMOVE_EXTRACT_API":
       return actions.removeExtractApi(msg.id);
     case "RUN_EXTRACT":
-      actions.runExtract().catch((err) => console.warn("extract", err));
+      actions.runExtract({ apply: msg.apply }).catch((err) => console.warn("extract", err));
       return { ok: true, started: true };
     case "STOP_EXTRACT":
       return actions.stopExtract();

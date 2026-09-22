@@ -53,8 +53,11 @@ main::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius:
 
 .composer-grid {
   display: grid;
-  grid-template-columns: minmax(100px, 0.9fr) 1fr 1fr;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr);
   gap: 8px;
+}
+.composer-grid [data-user] {
+  min-width: 0;
 }
 .composer-actions {
   display: flex;

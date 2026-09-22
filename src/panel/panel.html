@@ -57,6 +57,13 @@
                 <input data-port inputmode="numeric" data-i18n-placeholder="proxy.port.ph" placeholder="端口" autocomplete="off" />
               </div>
             </div>
+            <details class="adv" open>
+              <summary data-i18n="adv.options">高级选项</summary>
+              <div class="composer-grid">
+                <input data-user data-i18n-placeholder="user" placeholder="用户名" autocomplete="off" />
+                <input data-pass type="password" data-i18n-placeholder="pass" placeholder="密码" autocomplete="off" />
+              </div>
+            </details>
             <div class="composer-actions">
               <span class="act-wrap" data-test-wrap>
                 <button type="button" class="btn" data-test data-i18n="test">测试</button>
@@ -65,13 +72,6 @@
                 <button type="button" class="btn btn-primary" data-connect data-i18n="connect">设为代理</button>
               </span>
             </div>
-            <details class="adv" open>
-              <summary data-i18n="adv.options">高级选项</summary>
-              <div class="composer-grid">
-                <input data-user data-i18n-placeholder="user" placeholder="用户名" autocomplete="off" />
-                <input data-pass type="password" data-i18n-placeholder="pass" placeholder="密码" autocomplete="off" />
-              </div>
-            </details>
           </div>
         </section>
 
@@ -93,26 +93,6 @@
                 <div class="combo-menu" id="ex-api-menu" hidden></div>
               </div>
             </div>
-            <div class="seg" id="ex-mode">
-              <button type="button" data-v="probe" data-i18n="api.probe" data-i18n-tip="api.probe.tip" data-tip="请求一次接口并逐条测试，只统计连通率，不会改浏览器代理。成功条目可手动设为代理。">仅测试</button>
-              <button type="button" data-v="apply" data-i18n="api.apply" data-i18n-tip="api.apply.tip" data-tip="请求一次接口并逐条测试。第一条测试成功的会设为代理，其余成功条目可手动设为代理。失败不改当前设置。">测通后设为代理</button>
-            </div>
-            <label class="switch-row" style="margin-top:10px">
-              <span data-i18n="api.timed">定时更换浏览器代理</span>
-              <input type="checkbox" id="ex-timed" class="switch" />
-            </label>
-            <div id="ex-timed-fields" hidden>
-              <div class="row">
-                <div class="field">
-                  <label data-i18n="api.interval">间隔（秒，可空）</label>
-                  <input id="ex-i" type="number" min="0" step="1" data-i18n-placeholder="api.interval.ph" placeholder="空则不等待" />
-                </div>
-                <div class="field">
-                  <label data-i18n="api.count">次数（可空）</label>
-                  <input id="ex-n" type="number" min="0" max="200" data-i18n-placeholder="api.count.ph" placeholder="空则直至停止" />
-                </div>
-              </div>
-            </div>
             <details class="adv" id="ex-adv">
               <summary data-i18n="adv.options">高级选项</summary>
               <div class="field" style="margin-bottom:8px">
@@ -128,8 +108,31 @@
                 <input id="ex-pass" type="password" data-i18n-placeholder="pass" placeholder="密码" autocomplete="off" />
               </div>
             </details>
+            <label class="switch-row" style="margin-top:10px">
+              <span data-i18n="api.timed">定时更换代理</span>
+              <input type="checkbox" id="ex-timed" class="switch" />
+            </label>
+            <div id="ex-timed-fields" hidden>
+              <div class="row">
+                <div class="field">
+                  <label data-i18n="api.interval">间隔（秒）</label>
+                  <input id="ex-i" type="number" min="0" step="1" data-i18n-placeholder="api.interval.ph" placeholder="空则不等待" />
+                </div>
+                <div class="field">
+                  <label data-i18n="api.count">次数（可空）</label>
+                  <input id="ex-n" type="number" min="0" max="200" data-i18n-placeholder="api.count.ph" placeholder="空则直至停止" />
+                </div>
+              </div>
+            </div>
+            <div class="composer-actions">
+              <span class="act-wrap" data-test-wrap>
+                <button type="button" class="btn" id="btn-extract-test" data-i18n="test">测试</button>
+              </span>
+              <span class="act-wrap" data-connect-wrap>
+                <button type="button" class="btn btn-primary" id="btn-extract-connect" data-i18n="connect">设为代理</button>
+              </span>
+            </div>
           </div>
-          <button type="button" class="btn btn-primary btn-block" id="btn-extract" data-i18n="api.start">开始测试</button>
           <div id="extract-latest" hidden>
             <table class="data">
               <thead><tr><th>#</th><th data-i18n="api.col.addr">地址</th><th data-i18n="api.col.status">状态</th><th data-i18n="api.col.ms">延迟</th><th></th></tr></thead>
@@ -152,7 +155,6 @@
                 <button type="button" class="text-btn" id="jp-logout" data-i18n="jp.logout">退出</button>
               </div>
             </div>
-            <p class="note" id="jp-load" hidden data-i18n="jp.loading">正在读取已购产品…</p>
             <div id="jp-empty" class="card inset" hidden>
               <div class="note" data-i18n="jp.empty">还没有已购产品</div>
               <a class="link" href="https://www.joyproxy.com" target="_blank" rel="noopener" data-i18n="jp.buy">去网站查看</a>
@@ -164,15 +166,28 @@
                   <button type="button" data-v="static" data-i18n="jp.kind.static" data-i18n-tip="jp.kind.static.tip" data-tip="静态与自定义端口合为一类。轮换以网站设置为准，插件内不轮换。">静态</button>
                 </div>
                 <div id="jp-dynamic">
-                  <div class="field" style="margin-top:10px">
-                    <label data-i18n="jp.network">网络</label>
-                    <select id="jp-network"></select>
-                  </div>
-                  <div class="field" style="margin-top:8px">
-                    <label data-i18n="jp.country">国家</label>
-                    <select id="jp-country"></select>
+                  <div class="row jp-mode-row" style="margin-top:10px">
+                    <div class="field jp-mode-network">
+                      <label data-i18n="jp.network">网络</label>
+                      <select id="jp-network"></select>
+                    </div>
+                    <div class="field jp-mode-session">
+                      <label data-i18n="jp.session">会话</label>
+                      <div class="seg" id="jp-session">
+                        <button type="button" data-v="sticky" class="active" data-i18n="jp.session.sticky" data-i18n-tip="jp.session.sticky.tip" data-tip="同一会话内出口 IP 保持不变">粘性</button>
+                        <button type="button" data-v="rotating" data-i18n="jp.session.rotating" data-i18n-tip="jp.session.rotating.tip" data-tip="每次请求换新 IP">轮换</button>
+                      </div>
+                    </div>
+                    <div class="field" id="jp-duration-wrap">
+                      <label data-i18n="jp.duration">粘性时长</label>
+                      <select id="jp-duration"></select>
+                    </div>
                   </div>
                   <div class="row" style="margin-top:8px">
+                    <div class="field">
+                      <label data-i18n="jp.country">国家</label>
+                      <select id="jp-country"></select>
+                    </div>
                     <div class="field">
                       <label data-i18n="jp.state">省 / 州</label>
                       <select id="jp-state"></select>
@@ -182,17 +197,6 @@
                       <select id="jp-city"></select>
                     </div>
                   </div>
-                  <div class="field" style="margin-top:8px">
-                    <label data-i18n="jp.session">会话</label>
-                    <div class="seg" id="jp-session">
-                      <button type="button" data-v="sticky" class="active" data-i18n="jp.session.sticky" data-i18n-tip="jp.session.sticky.tip" data-tip="同一会话内出口 IP 保持不变">粘性</button>
-                      <button type="button" data-v="rotating" data-i18n="jp.session.rotating" data-i18n-tip="jp.session.rotating.tip" data-tip="每次请求换新 IP">轮换</button>
-                    </div>
-                  </div>
-                  <div class="field" id="jp-duration-wrap" style="margin-top:8px">
-                    <label data-i18n="jp.duration">粘性时长</label>
-                    <select id="jp-duration"></select>
-                  </div>
                 </div>
                 <div id="jp-static" hidden>
                   <div class="field" style="margin-top:10px">
@@ -200,19 +204,15 @@
                     <select id="jp-line"></select>
                   </div>
                 </div>
-                <div class="seg" id="jp-mode" style="margin-top:10px">
-                  <button type="button" data-v="probe" class="active" data-i18n="api.probe" data-i18n-tip="jp.probe.tip" data-tip="提取一条并测试，只看是否连通，不会改浏览器代理。成功后可手动设为代理。">仅测试</button>
-                  <button type="button" data-v="apply" data-i18n="api.apply" data-i18n-tip="jp.apply.tip" data-tip="提取一条并测试。测通后设为浏览器代理。失败不改当前设置。">测通后设为代理</button>
-                </div>
                 <div id="jp-timed-wrap">
                   <label class="switch-row" style="margin-top:10px">
-                    <span data-i18n="api.timed">定时更换浏览器代理</span>
+                    <span data-i18n="api.timed">定时更换代理</span>
                     <input type="checkbox" id="jp-timed" class="switch" />
                   </label>
                   <div id="jp-timed-fields" hidden>
                     <div class="row">
                       <div class="field">
-                        <label data-i18n="api.interval">间隔（秒，可空）</label>
+                        <label data-i18n="api.interval">间隔（秒）</label>
                         <input id="jp-i" type="number" min="0" step="1" data-i18n-placeholder="api.interval.ph" placeholder="空则不等待" />
                       </div>
                       <div class="field">
@@ -222,13 +222,14 @@
                     </div>
                   </div>
                 </div>
-              </div>
-              <button type="button" class="btn btn-primary btn-block" id="jp-run" data-i18n="api.start">开始测试</button>
-              <div id="jp-latest" hidden>
-                <table class="data">
-                  <thead><tr><th>#</th><th data-i18n="api.col.addr">地址</th><th data-i18n="api.col.status">状态</th><th data-i18n="api.col.ms">延迟</th><th></th></tr></thead>
-                  <tbody id="jp-body"></tbody>
-                </table>
+                <div class="composer-actions">
+                  <span class="act-wrap" data-test-wrap>
+                    <button type="button" class="btn" id="jp-test" data-i18n="test">测试</button>
+                  </span>
+                  <span class="act-wrap" data-connect-wrap>
+                    <button type="button" class="btn btn-primary" id="jp-connect" data-i18n="connect">设为代理</button>
+                  </span>
+                </div>
               </div>
             </div>
           </div>

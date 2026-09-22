@@ -113,15 +113,30 @@ document.getElementById("import-cancel").addEventListener("click", () => {
   document.getElementById("import-sheet").hidden = true;
 });
 document.getElementById("import-go").addEventListener("click", doImport);
-document.getElementById("btn-extract").addEventListener("click", runExtract);
+document.getElementById("btn-extract-test").addEventListener("click", () => runExtract(false));
+document.getElementById("btn-extract-connect").addEventListener("click", () => {
+  const applyRun = state.extract?.running && state.extract?.applySession;
+  if (state.connection && !applyRun) {
+    call("DISCONNECT");
+    return;
+  }
+  runExtract(true);
+});
 document.getElementById("jp-web-login").addEventListener("click", () => call("JOYPROXY_WEB_LOGIN"));
 document.getElementById("jp-logout").addEventListener("click", () => call("JOYPROXY_LOGOUT"));
 document.getElementById("jp-refresh").addEventListener("click", () => call("REFRESH_JOYPROXY"));
 document.getElementById("jp-manage").addEventListener("click", () => call("OPEN_JOYPROXY_DASHBOARD"));
-document.getElementById("jp-run").addEventListener("click", runJoyproxy);
+document.getElementById("jp-test").addEventListener("click", () => runJoyproxy(false));
+document.getElementById("jp-connect").addEventListener("click", () => {
+  const applyRun = state.joyproxy?.running && state.joyproxy?.applySession;
+  if (state.connection && !applyRun) {
+    call("DISCONNECT");
+    return;
+  }
+  runJoyproxy(true);
+});
 document.getElementById("jp-kind").addEventListener("click", onJpSegClick);
 document.getElementById("jp-session").addEventListener("click", onJpSegClick);
-document.getElementById("jp-mode").addEventListener("click", onJpSegClick);
 document.getElementById("jp-timed").addEventListener("change", onJpFormChange);
 document.getElementById("jp-network").addEventListener("change", onJpFormChange);
 document.getElementById("jp-country").addEventListener("change", onJpFormChange);
@@ -176,14 +191,6 @@ document.getElementById("ex-url").addEventListener("keydown", (e) => {
     e.preventDefault();
     onApiUrlCommit();
   }
-});
-document.getElementById("ex-mode").addEventListener("click", async (e) => {
-  const btn = e.target.closest("button[data-v]");
-  if (!btn) return;
-  for (const b of document.querySelectorAll("#ex-mode button")) {
-    b.classList.toggle("active", b === btn);
-  }
-  await persistExtractFromForm();
 });
 document.getElementById("ex-timed").addEventListener("change", async () => {
   const on = document.getElementById("ex-timed").checked;
@@ -294,9 +301,9 @@ async function reload() {
 function paintChrome() {
   const conn = state.connection;
   const line = document.getElementById("conn-line");
-  document.getElementById("copy-ip").hidden = !(conn?.exitIp || state.realIp?.ip);
+  document.getElementById("copy-ip").hidden = !conn && !(state.realIp?.ip);
   if (conn) {
-    line.textContent = `${t("proxy.browser")} ${formatIpLine(conn.exitIp || shortProxy(conn), conn.country)}`;
+    line.textContent = `${t("proxy.browser")} ${shortProxy(conn)}`;
   } else {
     const real = state.realIp;
     line.textContent = real?.error
@@ -308,6 +315,8 @@ function paintChrome() {
   composer.applySettings(state.settings);
   composer.setConnected(conn);
   composer.setLocked(false);
+  paintExtractRunButtons(state.extract || {});
+  paintJpRunButtons(state.joyproxy || {});
   paintRunLine();
   paintNotices();
 }
@@ -319,14 +328,14 @@ function paintRunLine() {
   const jp = state.joyproxy || {};
   if (e.running && e.timed) {
     const sec = Number(e.intervalSec) || 10;
-    const key = extractMode(e) === "apply" ? "run.timedApply" : "run.timedTest";
+    const key = e.applySession ? "run.timedApply" : "run.timedTest";
     runLine.hidden = false;
     runLine.textContent = t(key).replace("{n}", String(sec));
     return;
   }
   if (jp.running && jp.timed) {
     const sec = Number(jp.intervalSec) || 10;
-    const key = jp.mode === "apply" ? "run.timedApply" : "run.timedTest";
+    const key = jp.applySession ? "run.timedApply" : "run.timedTest";
     runLine.hidden = false;
     runLine.textContent = t(key).replace("{n}", String(sec));
     return;
@@ -367,20 +376,35 @@ async function doImportApis() {
   paintExtract();
 }
 
-function extractMode(e) {
-  return e?.mode === "apply" || e?.mode === "switch" ? "apply" : "probe";
-}
-
-function extractRunLabel(e) {
-    if (e.running) return t("api.stop");
-  const apply = extractMode(e) === "apply";
-  if (e.timed) return apply ? t("api.timedApply") : t("api.timedTest");
-  return apply ? t("api.startApply") : t("api.start");
+function paintExtractRunButtons(e) {
+  const running = Boolean(e?.running);
+  const applyRun = running && Boolean(e?.applySession);
+  const testRun = running && !e?.applySession;
+  const testBtn = document.getElementById("btn-extract-test");
+  const connectBtn = document.getElementById("btn-extract-connect");
+  if (testBtn) {
+    testBtn.disabled = running && !testRun;
+    testBtn.classList.toggle("btn-danger", testRun);
+    testBtn.textContent = testRun ? t("api.stop") : t("test");
+  }
+  if (connectBtn) {
+    const restore = Boolean(state.connection) && !(running && applyRun);
+    if (restore) {
+      connectBtn.disabled = false;
+      connectBtn.classList.remove("btn-primary");
+      connectBtn.classList.add("btn-danger");
+      connectBtn.textContent = t("restore");
+    } else {
+      connectBtn.disabled = running && !applyRun;
+      connectBtn.classList.toggle("btn-danger", applyRun);
+      connectBtn.classList.toggle("btn-primary", !applyRun);
+      connectBtn.textContent = applyRun ? t("api.stop") : t("connect");
+    }
+  }
 }
 
 function paintExtract() {
   const e = state.extract || {};
-  const mode = extractMode(e);
   const timed = Boolean(e.timed);
   apiCombo.refresh();
   const saved = Boolean(e.activeId);
@@ -400,15 +424,7 @@ function paintExtract() {
     extractHydrated = true;
   }
   document.getElementById("ex-timed-fields").hidden = !document.getElementById("ex-timed").checked;
-  for (const b of document.querySelectorAll("#ex-mode button")) {
-    b.classList.toggle("active", b.dataset.v === mode);
-  }
-
-  const runBtn = document.getElementById("btn-extract");
-  runBtn.disabled = false;
-  runBtn.classList.toggle("btn-danger", Boolean(e.running));
-  runBtn.classList.toggle("btn-primary", !e.running);
-  runBtn.textContent = extractRunLabel({ ...e, timed: document.getElementById("ex-timed").checked, mode });
+  paintExtractRunButtons(e);
 
   const latest = document.getElementById("extract-latest");
   const tb = document.getElementById("extract-body");
@@ -435,10 +451,10 @@ function paintExtract() {
       Number(proxy.port) === Number(state.connection.port);
     if (current) {
       act.append(button(t("restore"), "btn btn-sm btn-danger", () => call("DISCONNECT")));
-    } else if (mode === "apply") {
+    } else {
       act.append(
         button(t("connect"), "btn btn-sm btn-primary", () =>
-          call("CONNECT", { proxy, fromExtract: true })
+          call("CONNECT", { proxy, fromExtract: true, skipTest: true })
         )
       );
     }
@@ -464,7 +480,6 @@ function readExtractForm() {
     timed,
     count: timed ? Number(document.getElementById("ex-n").value) || 0 : 0,
     intervalSec: timed ? Number(document.getElementById("ex-i").value) || 0 : 0,
-    mode: document.querySelector("#ex-mode button.active")?.dataset.v === "apply" ? "apply" : "probe",
   };
 }
 
@@ -501,14 +516,15 @@ async function saveExtractApi() {
   paintExtract();
 }
 
-async function runExtract() {
+async function runExtract(apply) {
   await persistExtractFromForm();
   if (state.extract?.running) {
     await call("STOP_EXTRACT");
     return;
   }
   showLower("notices");
-  await call("RUN_EXTRACT");
+  scrollNoticesToBottom();
+  await call("RUN_EXTRACT", { apply: Boolean(apply) });
 }
 
 let lastNoticeId = "";
@@ -877,7 +893,6 @@ function paintAccount() {
     call("REFRESH_JOYPROXY").catch(() => {});
   }
 
-  document.getElementById("jp-load").hidden = !loading;
   document.getElementById("jp-empty").hidden = loading || hasAny || !catalog.loaded;
   const emptyNote = document.querySelector("#jp-empty .note");
   if (emptyNote) emptyNote.textContent = catalog.error ? t(catalog.error) || catalog.error : t("jp.empty");
@@ -916,26 +931,34 @@ function paintAccount() {
   }
   document.getElementById("jp-timed-fields").hidden = kind !== "dynamic" || !document.getElementById("jp-timed").checked;
 
-  const mode = jp.mode === "apply" ? "apply" : "probe";
-  for (const b of document.querySelectorAll("#jp-mode button")) {
-    b.classList.toggle("active", b.dataset.v === mode);
-  }
-
-  const runBtn = document.getElementById("jp-run");
-  runBtn.disabled = false;
-  runBtn.classList.toggle("btn-danger", Boolean(jp.running));
-  runBtn.classList.toggle("btn-primary", !jp.running);
-  runBtn.textContent = jpRunLabel(jp);
-
-  paintJpLatest(jp);
+  paintJpRunButtons(jp);
 }
 
-function jpRunLabel(jp) {
-  if (jp.running) return t("api.stop");
-  const apply = jp.mode === "apply";
-  const timed = jp.kind !== "static" && jp.timed;
-  if (timed) return apply ? t("api.timedApply") : t("api.timedTest");
-  return apply ? t("api.startApply") : t("api.start");
+function paintJpRunButtons(jp) {
+  const running = Boolean(jp?.running);
+  const applyRun = running && Boolean(jp?.applySession);
+  const testRun = running && !jp?.applySession;
+  const testBtn = document.getElementById("jp-test");
+  const connectBtn = document.getElementById("jp-connect");
+  if (testBtn) {
+    testBtn.disabled = running && !testRun;
+    testBtn.classList.toggle("btn-danger", testRun);
+    testBtn.textContent = testRun ? t("api.stop") : t("test");
+  }
+  if (connectBtn) {
+    const restore = Boolean(state.connection) && !(running && applyRun);
+    if (restore) {
+      connectBtn.disabled = false;
+      connectBtn.classList.remove("btn-primary");
+      connectBtn.classList.add("btn-danger");
+      connectBtn.textContent = t("restore");
+    } else {
+      connectBtn.disabled = running && !applyRun;
+      connectBtn.classList.toggle("btn-danger", applyRun);
+      connectBtn.classList.toggle("btn-primary", !applyRun);
+      connectBtn.textContent = applyRun ? t("api.stop") : t("connect");
+    }
+  }
 }
 
 function fillJpSelect(sel, items, current) {
@@ -944,6 +967,7 @@ function fillJpSelect(sel, items, current) {
     .join("");
   if (sel.innerHTML !== html) sel.innerHTML = html;
   if ([...sel.options].some((o) => o.value === current)) sel.value = current;
+  sel._combo?.sync();
 }
 
 function fillJpNetwork(networks, current) {
@@ -1011,51 +1035,11 @@ function escapeAttr(s) {
   return escapeHtml(s).replace(/"/g, "&quot;");
 }
 
-function paintJpLatest(jp) {
-  const latest = document.getElementById("jp-latest");
-  const tb = document.getElementById("jp-body");
-  tb.innerHTML = "";
-  const rows = jp.rows || [];
-  if (!rows.length) {
-    latest.hidden = true;
-    return;
-  }
-  latest.hidden = false;
-  for (const row of rows) {
-    const statusLabel =
-      row.status === "成功" ? t("api.ok") : row.status === "失败" ? t("api.fail") : row.status === "测试中" ? t("testing") : row.status;
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${row.index}</td><td></td><td></td><td>${row.latency ?? "—"}</td>`;
-    tr.children[1].textContent = `${row.host}:${row.port}`;
-    tr.children[2].textContent = statusLabel;
-    const act = document.createElement("td");
-    if (row.status === "成功") {
-      const proxy = row.proxy || row;
-      const current =
-        Boolean(state.connection?.fromJoyproxy) &&
-        proxy.host === state.connection.host &&
-        Number(proxy.port) === Number(state.connection.port);
-      if (current) {
-        act.append(button(t("restore"), "btn btn-sm btn-danger", () => call("DISCONNECT")));
-      } else {
-        act.append(
-          button(t("connect"), "btn btn-sm btn-primary", () =>
-            call("CONNECT", { proxy, fromJoyproxy: true })
-          )
-        );
-      }
-    }
-    tr.append(act);
-    tb.append(tr);
-  }
-}
-
 function readJoyproxyForm() {
   const kind = document.querySelector("#jp-kind button.active")?.dataset.v === "static" ? "static" : "dynamic";
   const timed = document.getElementById("jp-timed").checked;
   return {
     kind,
-    mode: document.querySelector("#jp-mode button.active")?.dataset.v === "apply" ? "apply" : "probe",
     network: document.getElementById("jp-network").value,
     countryGeoname: document.getElementById("jp-country").value,
     stateGeoname: document.getElementById("jp-state").value,
@@ -1109,7 +1093,7 @@ async function onJpFormChange(e) {
   await persistJoyproxyFromForm();
 }
 
-async function runJoyproxy() {
+async function runJoyproxy(apply) {
   await persistJoyproxyFromForm();
   if (state.joyproxy?.running) {
     await call("STOP_JOYPROXY");
@@ -1117,11 +1101,11 @@ async function runJoyproxy() {
   }
   showLower("notices");
   scrollNoticesToBottom();
-  await call("RUN_JOYPROXY");
+  await call("RUN_JOYPROXY", { apply: Boolean(apply) });
 }
 
 async function copyExitIp() {
-  const ip = state.connection?.exitIp || state.realIp?.ip;
+  const ip = state.connection ? shortProxy(state.connection) : state.realIp?.ip;
   if (!ip) return;
   try {
     await navigator.clipboard.writeText(ip);

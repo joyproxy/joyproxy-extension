@@ -4,6 +4,7 @@ import { initTips } from "../shared/tips.js";
 import { applyI18n, setLocale, t } from "../shared/i18n.js";
 import { applyTheme, watchTheme } from "../shared/theme.js";
 import { formatIpLine } from "../shared/geo.js";
+import { shortProxy } from "../shared/parse.js";
 import { call } from "../shared/rpc.js";
 import { lineDisplayLabel, liveCatalogLines, networkLabelKey } from "../shared/joyproxy-api.js";
 
@@ -63,12 +64,12 @@ async function reload() {
 function paint() {
   const acc = state.account || {};
   const conn = state.connection;
-  $("copy-ip").hidden = !(conn?.exitIp || state.realIp?.ip);
+  $("copy-ip").hidden = !conn && !(state.realIp?.ip);
   $("btn-login").hidden = acc.loggedIn;
   $("btn-logout").hidden = !acc.loggedIn;
   $("status-dot").className = `dot ${conn ? "on" : "off"}`;
   if (conn) {
-    $("status-text").textContent = `${t("proxy.browser")} ${formatIpLine(conn.exitIp || conn.host, conn.country)}`;
+    $("status-text").textContent = `${t("proxy.browser")} ${shortProxy(conn)}`;
   } else {
     const real = state.realIp;
     $("status-text").textContent = real?.error
@@ -82,13 +83,13 @@ function paint() {
   if (e.running && e.timed) {
     const sec = Number(e.intervalSec) || 10;
     runLine.hidden = false;
-    runLine.textContent = t(e.mode === "apply" || e.mode === "switch" ? "run.timedApply" : "run.timedTest").replace(
+    runLine.textContent = t(e.applySession ? "run.timedApply" : "run.timedTest").replace(
       "{n}",
       String(sec)
     );
   } else if (jp.running && jp.timed) {
     runLine.hidden = false;
-    runLine.textContent = t(jp.mode === "apply" ? "run.timedApply" : "run.timedTest").replace(
+    runLine.textContent = t(jp.applySession ? "run.timedApply" : "run.timedTest").replace(
       "{n}",
       String(Number(jp.intervalSec) || 10)
     );
@@ -102,7 +103,6 @@ function paint() {
   composer.applySettings(state.settings);
   composer.setConnected(conn);
   composer.setLocked(false);
-
   const catalog = jp.catalog || {};
   const networks = catalog.networks || [];
   const lines = liveCatalogLines(catalog.lines);
@@ -139,9 +139,19 @@ function paint() {
             : sel.options[0]?.value || "";
       if ([...sel.options].some((o) => o.value === current)) sel.value = current;
     }
-    $("jp-apply").disabled = Boolean(jp.running);
-    $("jp-test").disabled = Boolean(jp.running);
-    $("jp-apply").textContent = jp.running ? t("api.stop") : t("connect");
+    const running = Boolean(jp.running);
+    const applyRun = running && Boolean(jp.applySession);
+    const testRun = running && !jp.applySession;
+    const proxyOn = Boolean(conn);
+    const restore = proxyOn && !applyRun;
+    $("jp-test").disabled = running && !testRun;
+    $("jp-apply").disabled = running && !applyRun && !restore;
+    $("jp-test").textContent = testRun ? t("api.stop") : t("test");
+    if (applyRun) $("jp-apply").textContent = t("api.stop");
+    else if (restore) $("jp-apply").textContent = t("restore");
+    else $("jp-apply").textContent = t("connect");
+    $("jp-apply").classList.toggle("btn-danger", applyRun || restore);
+    $("jp-apply").classList.toggle("btn-primary", !applyRun && !restore);
   }
 }
 
@@ -153,6 +163,11 @@ function prefsFromQuick(value) {
 }
 
 async function testJoyproxy() {
+  const jp = state.joyproxy || {};
+  if (jp.running) {
+    await call("STOP_JOYPROXY");
+    return;
+  }
   const value = $("jp-product").value;
   if (!value) return;
   await call("SET_JOYPROXY", { prefs: prefsFromQuick(value) });
@@ -161,8 +176,13 @@ async function testJoyproxy() {
 
 async function applyJoyproxy() {
   const jp = state.joyproxy || {};
-  if (jp.running) {
+  const applyRun = jp.running && jp.applySession;
+  if (applyRun) {
     await call("STOP_JOYPROXY");
+    return;
+  }
+  if (state.connection) {
+    await call("DISCONNECT");
     return;
   }
   const value = $("jp-product").value;
@@ -172,7 +192,7 @@ async function applyJoyproxy() {
 }
 
 async function copyExitIp() {
-  const ip = state.connection?.exitIp || state.realIp?.ip;
+  const ip = state.connection ? shortProxy(state.connection) : state.realIp?.ip;
   if (!ip) return;
   try {
     await navigator.clipboard.writeText(ip);

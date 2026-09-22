@@ -9,6 +9,22 @@ async function hasOffscreenDocument() {
   return Boolean(contexts?.length);
 }
 
+export async function closeOffscreenDocument() {
+  if (!(await hasOffscreenDocument())) return;
+  if (chrome.offscreen?.closeDocument) {
+    await chrome.offscreen.closeDocument();
+    return;
+  }
+  const contexts = await chrome.runtime.getContexts?.({
+    contextTypes: ["OFFSCREEN_DOCUMENT"],
+  });
+  for (const ctx of contexts || []) {
+    if (ctx.documentId && chrome.runtime?.closeDocument) {
+      await chrome.runtime.closeDocument(ctx.documentId);
+    }
+  }
+}
+
 export async function ensureOffscreenDocument() {
   if (await hasOffscreenDocument()) return;
   if (creating) {
