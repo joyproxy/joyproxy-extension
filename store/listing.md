@@ -42,12 +42,12 @@ Test any proxy in this browser, then apply it. Use your own host:port, an extrac
 
 ### English
 
-What's new in 1.4.7
+What's new in 1.6.0
 
-• Rotating products: sticky or rotating session, country / state / city targeting, HTTP username and password only
-• Extract uses the upgraded v2 / gateway APIs; long wire usernames are used as returned
-• JoyProxy tab height follows content like Address and API; result rows stay visible
-• SOCKS5 toggles removed (Chrome cannot send SOCKS credentials)
+• JoyProxy hosts come from the API: isp.joyproxy.com, dc.joyproxy.com, and 4g|5g mobile gateways
+• Dedicated mobile orders API for 4G/5G product lines
+• Product labels in the extension match the user console
+• Proxy lines use API `proxy` / `pwa_proxy` strings instead of legacy cc-rc rebuild
 
 ---
 
@@ -70,12 +70,12 @@ Privacy policy: https://www.joyproxy.com/privacy-extension.html
 
 ### 简体中文
 
-1.4.7 更新
+1.6.0 更新
 
-• 动态产品：粘性 / 轮换会话，国家 / 省 / 市定位，仅支持 HTTP 账密
-• 提取走升级后的 v2 / gateway 接口，长用户名按返回结果使用
-• JoyProxy 栏高度随内容伸缩，和「代理地址」「API」一样；结果表能看到每一行
-• 去掉 SOCKS5 开关（Chrome 无法给 SOCKS 带账密）
+• 线路域名由接口统一下发：isp.joyproxy.com、dc.joyproxy.com、4g|5g 移动网关
+• 4G/5G 产品使用独立的移动订单接口
+• 扩展内产品名称与用户控制台一致
+• 优先使用接口返回的 proxy / pwa_proxy 字符串，不再走旧版 cc-rc 拼接
 
 ---
 
@@ -98,12 +98,12 @@ JoyProxy 用来在 Chrome / Edge / Brave 等 Chromium 浏览器里测代理、�
 
 ### 繁體中文
 
-1.4.7 更新
+1.6.0 更新
 
-• 動態產品：黏性 / 輪換工作階段，國家 / 省 / 市定位，僅支援 HTTP 帳密
-• 提取走升級後的 v2 / gateway 介面，長使用者名稱依回傳結果使用
-• JoyProxy 欄高度隨內容伸縮，和「代理地址」「API」一樣；結果表看得到每一列
-• 去掉 SOCKS5 開關（Chrome 無法幫 SOCKS 帶帳密）
+• 線路網域由介面統一下發：isp.joyproxy.com、dc.joyproxy.com、4g|5g 行動閘道
+• 4G/5G 產品使用獨立的行動訂單介面
+• 擴充功能內產品名稱與使用者控制台一致
+• 優先使用介面回傳的 proxy / pwa_proxy 字串，不再走舊版 cc-rc 拼接
 
 ---
 
