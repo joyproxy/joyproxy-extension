@@ -303,10 +303,23 @@ function isIpv4Host(h) {
 const JOY_EDGE_PROXY_DOMAIN = "edge.joyproxy.com";
 const JOY_EDGE_STD_PROXY_DOMAIN = "std.joyproxy.com";
 const JOY_EDGE_PRO_PROXY_DOMAIN = "pro.joyproxy.com";
+const JOY_ISP_PROXY_DOMAIN = "isp.joyproxy.com";
+const JOY_DC_PROXY_DOMAIN = "dc.joyproxy.com";
 
-function joyExtractProxyPortFromLine(line) {
-  const m = String(line || "").trim().match(/:(\d+)\s*$/);
-  return m ? m[1] : "";
+function joyGlobalVendorProxyDomainForPort(port) {
+  const p = Number(port);
+  if (Number.isFinite(p) && p >= 20001 && p <= 30000) return JOY_DC_PROXY_DOMAIN;
+  if (Number.isFinite(p) && p >= 11001 && p <= 20000) return JOY_ISP_PROXY_DOMAIN;
+  return "";
+}
+
+function joyBareGeoProxyDomain(domain) {
+  const d = String(domain || "").trim().toLowerCase().replace(/\.$/, "");
+  const isp = JOY_ISP_PROXY_DOMAIN.toLowerCase();
+  const dc = JOY_DC_PROXY_DOMAIN.toLowerCase();
+  if (d === isp || d.slice(-(isp.length + 1)) === `.${isp}`) return JOY_ISP_PROXY_DOMAIN;
+  if (d === dc || d.slice(-(dc.length + 1)) === `.${dc}`) return JOY_DC_PROXY_DOMAIN;
+  return "";
 }
 
 function joyLongAllocIsAssigned(row) {
@@ -315,6 +328,8 @@ function joyLongAllocIsAssigned(row) {
 
 function joyEdgeProxyDomainForAlloc(row) {
   if (!row || typeof row !== "object") return JOY_EDGE_PROXY_DOMAIN;
+  const fromPort = joyGlobalVendorProxyDomainForPort(row.edge_port);
+  if (fromPort) return fromPort;
   const explicit = String(row.proxy_domain || row.edge_proxy_domain || "").trim();
   if (explicit) return explicit;
   const host = String(
@@ -332,46 +347,55 @@ function joyEdgeProxyDomainForAlloc(row) {
   return JOY_EDGE_PROXY_DOMAIN;
 }
 
-function joyEdgeProxyEndpoint(cc, rc, port, domain) {
+function joyEdgeProxyEndpoint(cc, _region, port, domain) {
   const d = String(domain || "").trim() || JOY_EDGE_PROXY_DOMAIN;
+  const geo = joyBareGeoProxyDomain(d);
+  if (geo) return `${geo}:${port}`;
   const country = String(cc || "xx").trim().toLowerCase().slice(0, 2) || "xx";
-  let region = String(rc || "xx").trim().toLowerCase();
-  if (region.length > 2) region = region.slice(0, 2);
-  if (!region) region = "xx";
-  return `${country}-${region}.${d}:${port}`;
+  return `${country}.${d}:${port}`;
+}
+
+function joyLongEdgeClientGatewayPort(row) {
+  if (!row || typeof row !== "object") return "";
+  const ep = Number(row.edge_port);
+  if (!Number.isFinite(ep) || ep < 1) return "";
+  const host = String(
+    row.edge_host_internal || row._edge_internal || row.edge_host_public || row.edge_ip || ""
+  ).trim();
+  const d = String(joyEdgeProxyDomainForAlloc(row) || "").trim().toLowerCase();
+  if (
+    d === JOY_EDGE_STD_PROXY_DOMAIN ||
+    d === JOY_EDGE_PRO_PROXY_DOMAIN ||
+    joyBareGeoProxyDomain(d) ||
+    host === "170.9.18.192" ||
+    host === "147.224.36.155" ||
+    host === "172.28.192.117" ||
+    host === "130.210.50.87" ||
+    host === "172.28.192.118" ||
+    host === "130.210.40.114"
+  ) {
+    return String(ep);
+  }
+  if (host === "172.28.191.119" || host === "47.77.178.253") {
+    if (ep >= 10000 && ep < 20000) return String(20000 + (ep - 10000));
+    return String(ep);
+  }
+  if (host === "172.28.191.117" || host === "47.77.196.255") return String(ep);
+  return String(ep);
 }
 
 function joyBuildLongEdgeJoyproxyDisplay(row) {
   if (!joyLongAllocIsAssigned(row)) return null;
-  const rawConn = String(row.connection || row.pwa_proxy || row.edge_proxy || "").trim();
-  let port = joyExtractProxyPortFromLine(rawConn);
-  if (!port && row.pwa_listen_port != null && row.pwa_listen_port !== "") port = String(row.pwa_listen_port);
-  if (!port && row.edge_port != null && row.edge_port !== "") port = String(row.edge_port);
+  const port = joyLongEdgeClientGatewayPort(row);
   if (!port) return null;
   const cc = String(row.country_iso || "xx").trim().toLowerCase().slice(0, 2) || "xx";
-  let rc = String(row.province_iso || "xx").trim().toLowerCase();
-  if (rc.length > 2) rc = rc.slice(0, 2);
-  if (!rc) rc = "xx";
-  return joyEdgeProxyEndpoint(cc, rc, port, joyEdgeProxyDomainForAlloc(row));
+  return joyEdgeProxyEndpoint(cc, "", port, joyEdgeProxyDomainForAlloc(row));
 }
 
-function findDomainEndpointInRow(row) {
-  const seen = new Set();
-  const stack = [row];
-  while (stack.length) {
-    const v = stack.pop();
-    if (v == null) continue;
-    if (typeof v === "string") {
-      const raw = v.trim();
-      if (!raw || seen.has(raw)) continue;
-      seen.add(raw);
-      const parsed = parseProxyInput(raw, "http");
-      if (parsed?.host && parsed.port && !isIpv4Host(parsed.host)) return parsed;
-    } else if (typeof v === "object") {
-      Object.values(v).forEach((child) => stack.push(child));
-    }
-  }
-  return null;
+function apiHostnameEndpoint(raw) {
+  const parsed = parseProxyInput(String(raw || ""), "http");
+  if (!parsed?.host || !parsed.port || isIpv4Host(parsed.host)) return null;
+  return parsed;
 }
 
 function credsFromRow(row) {
@@ -398,39 +422,14 @@ function mergeProxyCredentials(primary, ...sources) {
 }
 
 function endpointFromAlloc(row) {
+  const fromProxy = apiHostnameEndpoint(row?.proxy);
+  if (fromProxy) return fromProxy;
+  const fromPwa = apiHostnameEndpoint(row?.pwa_proxy);
+  if (fromPwa) return fromPwa;
+  if (String(row?.proxy || "").trim() || String(row?.pwa_proxy || "").trim()) return null;
   const built = joyBuildLongEdgeJoyproxyDisplay(row);
-  if (built) {
-    const parsedBuilt = parseProxyInput(built, "http");
-    if (parsedBuilt?.host && parsedBuilt.port) return parsedBuilt;
-  }
-
-  const domain = findDomainEndpointInRow(row);
-  if (domain) return domain;
-
-  const stringCandidates = [
-    row?.pwa_proxy,
-    row?.proxy,
-    row?.proxy_url,
-    row?.endpoint,
-    row?.address,
-    row?.connect,
-  ];
-  for (const raw of stringCandidates) {
-    const parsed = parseProxyInput(String(raw || ""), "http");
-    if (parsed?.host && parsed.port && !isIpv4Host(parsed.host)) return parsed;
-  }
-  const host = row?.proxy_host || row?.host || row?.domain || row?.edge_host || row?.gateway || row?.server;
-  const port = row?.proxy_port || row?.port || row?.edge_port || row?.connect_port;
-  if (host && port && !isIpv4Host(host)) {
-    const parsed = parseProxyInput(`${host}:${port}`, "http");
-    if (parsed?.host && parsed.port) return parsed;
-  }
-  const fallbacks = [host && port ? `${host}:${port}` : "", ...stringCandidates];
-  for (const raw of fallbacks) {
-    const parsed = parseProxyInput(String(raw || ""), "http");
-    if (parsed?.host && parsed.port) return parsed;
-  }
-  return null;
+  if (!built) return null;
+  return apiHostnameEndpoint(built);
 }
 
 function lineFromAlloc(row, kind) {
@@ -460,12 +459,21 @@ function lineFromAlloc(row, kind) {
   };
 }
 
+function productLabelKey(line) {
+  if (line?.kind === "mobile") return "jp.product.mobileDedicated";
+  const custom = line?.kind === "custom";
+  const net = normNetwork(line?.network);
+  if (net === "business") return custom ? "jp.product.ispCustom" : "jp.product.ispStatic";
+  if (net === "hosting") return custom ? "jp.product.dcCustom" : "jp.product.dcStatic";
+  return custom ? "jp.product.resCustom" : "jp.product.resStatic";
+}
+
 export function lineDisplayLabel(line, translate) {
-  const key = line?.kind === "custom" ? "jp.kind.custom" : "jp.kind.static";
-  const prefix = typeof translate === "function" ? translate(key) : key;
+  const t = typeof translate === "function" ? translate : (key) => key;
+  const product = t(productLabelKey(line));
   const hp = line?.host && line?.port ? `${line.host}:${line.port}` : String(line?.proxy || "").trim();
   const geo = String(line?.geo || "").trim();
-  return [prefix, geo, hp].filter(Boolean).join(" · ");
+  return [product, geo, hp].filter(Boolean).join(" · ");
 }
 
 async function fetchAllocList(jwt, path) {
@@ -474,12 +482,55 @@ async function fetchAllocList(jwt, path) {
   return jwtTry(`${path}${path.includes("?") ? "&" : "?"}lite=1`, jwt);
 }
 
+const MOBILE_LIVE_STATUS = new Set(["active", "expiring_soon", "renew_pending"]);
+
+function mobileOrderRows(data) {
+  if (Array.isArray(data?.orders)) return data.orders;
+  if (Array.isArray(data?.items)) return data.items;
+  if (Array.isArray(data?.list)) return data.list;
+  if (Array.isArray(data?.rows)) return data.rows;
+  return [];
+}
+
+function lineFromMobileOrder(row) {
+  const status = String(row?.status || "").toLowerCase();
+  if (!MOBILE_LIVE_STATUS.has(status)) return null;
+  const host = String(row?.host || "").trim();
+  const port = row?.http_port;
+  if (!host || port == null || port === "" || isIpv4Host(host)) return null;
+  const parsed = parseProxyInput(`${host}:${port}`, "http");
+  if (!parsed?.host || !parsed.port || isIpv4Host(parsed.host)) return null;
+  const rowCreds = credsFromRow(row);
+  const id = `mobile-${row.id || row.order_no || `${parsed.host}:${parsed.port}`}`;
+  const geo = [row.country_name || row.country_iso, row.operator_name].filter(Boolean).join(" ");
+  const expire = row.expires_at || row.expire_at || row.expired_at || "";
+  return {
+    id,
+    kind: "mobile",
+    allocationId: String(row.id || ""),
+    orderId: String(row.source_order_id || row.order_no || ""),
+    proxy: `${parsed.host}:${parsed.port}`,
+    host: parsed.host,
+    port: parsed.port,
+    username: rowCreds?.username || parsed.username || "",
+    password: rowCreds?.password || parsed.password || "",
+    network: "cellular",
+    country: row.country_iso || "",
+    geo,
+    expire: expire ? String(expire).slice(0, 10) : "",
+    expireAt: expire ? String(expire) : "",
+    label: [geo || row.country_iso, `${parsed.host}:${parsed.port}`].filter(Boolean).join(" · "),
+    status,
+  };
+}
+
 export async function fetchStaticLines(jwt) {
   const lines = [];
   const seen = new Set();
-  const [longGot, customGot] = await Promise.all([
+  const [longGot, customGot, mobileGot] = await Promise.all([
     fetchAllocList(jwt, "/api/long-term/allocations/list"),
     fetchAllocList(jwt, "/api/custom-ip/allocations/list"),
+    jwtTry("/api/mobile-dedicated/orders", jwt).catch(() => ({ data: {} })),
   ]);
   const push = (row, kind) => {
     if (!isLiveAllocation(row)) return;
@@ -492,6 +543,14 @@ export async function fetchStaticLines(jwt) {
   };
   for (const row of allocRows(longGot.data)) push(row, "static");
   for (const row of allocRows(customGot.data)) push(row, "custom");
+  for (const row of mobileOrderRows(mobileGot?.data)) {
+    const line = lineFromMobileOrder(row);
+    if (!line) continue;
+    if (seen.has(line.id) || seen.has(line.proxy)) continue;
+    seen.add(line.id);
+    seen.add(line.proxy);
+    lines.push(line);
+  }
   return lines;
 }
 
@@ -746,24 +805,31 @@ async function extractDynamicViaGateway(jp) {
   return null;
 }
 
+function dialMobileLine(line, jp) {
+  if (!line) throw new Error("没有可用的静态线路");
+  const parsed = parseProxyInput(line.proxy || `${line.host || ""}:${line.port || ""}`, "http");
+  if (!parsed?.host || !parsed.port) throw new Error("没有可用的静态线路");
+  if (line.username) {
+    parsed.username = line.username;
+    parsed.password = line.password || "";
+  }
+  const proxy = withAccountCreds(parsed, jp);
+  if (!proxy?.host || !proxy.port) throw new Error("没有可用的静态线路");
+  if (!proxy.username) throw new Error("extract_missing_auth");
+  return { ...proxy, protocol: "http" };
+}
+
 export async function extractOneProxy(jp) {
-  const isDynamic = jp.kind !== "static" && jp.kind !== "custom";
+  const isDynamic = jp.kind !== "static" && jp.kind !== "custom" && jp.kind !== "mobile";
   const protocol = "http";
   const token = jp.extractToken;
-  if (!token && !jp.token) throw new Error("缺少提取令牌，请重新登录");
-
-  if (isDynamic) {
-    const viaGateway = await extractDynamicViaGateway(jp);
-    if (viaGateway) return viaGateway;
-  }
-  if (!token) throw new Error("缺少提取令牌，请重新登录");
-
   let type = "short-term";
   let allocationId = "";
   let fallback = null;
   if (!isDynamic) {
     const line = (jp.catalog?.lines || []).find((l) => l.id === jp.selectedId) || (jp.catalog?.lines || [])[0];
     if (!line) throw new Error("没有可用的静态线路");
+    if (line.kind === "mobile") return dialMobileLine(line, jp);
     type = line.kind === "custom" ? "custom-ip" : "long-term";
     allocationId = line.allocationId;
     fallback = parseProxyInput(line.proxy || `${line.host || ""}:${line.port || ""}`, protocol);
@@ -772,6 +838,14 @@ export async function extractOneProxy(jp) {
       if (line.password && !fallback.password) fallback.password = line.password;
     }
   }
+
+  if (!token && !jp.token) throw new Error("缺少提取令牌，请重新登录");
+
+  if (isDynamic) {
+    const viaGateway = await extractDynamicViaGateway(jp);
+    if (viaGateway) return viaGateway;
+  }
+  if (!token) throw new Error("缺少提取令牌，请重新登录");
 
   const sessionType = isDynamic ? joySessionType(jp.sessionType) : "sticky";
   const base = {
@@ -838,13 +912,17 @@ export function liveCatalogLines(lines) {
       if (!parsed) return null;
       return { ...l, host: parsed.host, port: parsed.port, proxy: `${parsed.host}:${parsed.port}` };
     })
-    .filter((l) => l && !isExpiredAt(l.expireAt || l.expire));
+    .filter((l) => {
+      if (!l) return false;
+      if (l.kind === "mobile" && MOBILE_LIVE_STATUS.has(String(l.status || "").toLowerCase())) return true;
+      return !isExpiredAt(l.expireAt || l.expire);
+    });
 }
 
 function applyAccountCredsToLines(lines, creds) {
   if (!creds?.username) return lines || [];
   return (lines || []).map((line) => {
-    if (line.username) return line;
+    if (String(line?.username || "").trim()) return line;
     return { ...line, username: creds.username, password: creds.password || "" };
   });
 }
